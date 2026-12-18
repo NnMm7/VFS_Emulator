@@ -36,7 +36,7 @@ Tkinter. Заголовок окна содержит имя `VFS Emulator`. П�
 
 ```bash
 # Запуск приложения
-python3 src/vfs_emulator.py
+python src/vfs_emulator.py
 
 # Запуск тестов
-python3 -m pytest tests/ -v
+python -m pytest tests/ -v
