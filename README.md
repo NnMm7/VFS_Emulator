@@ -52,15 +52,15 @@
 
 ```bash
 # обычный запуск с --debug
-python3 src/vfs_emulator.py --debug
+python src/vfs_emulator.py --debug
 
 # запуск со стартовым скриптом demo
-python3 src/vfs_emulator.py --debug \
+python src/vfs_emulator.py --debug \
   --startup-script startup/start_demo.txt
 
 # запуск со стартовым скриптом с ошибками
-python3 src/vfs_emulator.py --debug \
+python src/vfs_emulator.py --debug \
   --startup-script startup/start_errors.txt
 
 # запуск тестов
-python3 -m pytest tests/ -v
+python -m pytest tests/ -v
