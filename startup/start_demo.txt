@@ -1,0 +1,6 @@
+ls -l "my folder"
+cd /home/user
+ls
+cd a b
+foobar
+exit
