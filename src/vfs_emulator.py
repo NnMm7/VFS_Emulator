@@ -1,8 +1,7 @@
-"""VFS Emulator - Stage 2: Configuration.
+"""VFS Emulator - Stage 3: Virtual File System.
 
-Adds command-line parameters (VFS path, startup script path), startup
-script execution with echo of input/output, and debug output of all
-parameters at launch.
+Connects the in-memory VFS loaded from a physical directory. Commands
+ls, cd, cat operate on the VFS. Reports VFS load errors.
 """
 
 import argparse
@@ -13,12 +12,21 @@ import tkinter as tk
 from tkinter import scrolledtext
 from typing import List, Optional, Tuple
 
+from vfs import (
+    VfsError,
+    VfsFormatError,
+    VfsNotFoundError,
+    VirtualFileSystem,
+)
+
+
 WINDOW_TITLE = "VFS Emulator"
 WINDOW_WIDTH = 800
 WINDOW_HEIGHT = 500
 PROMPT = "$ "
 FONT_FAMILY = "Courier New"
 FONT_SIZE = 11
+
 
 class CommandParser:
     """Parses input lines into command name and argument list."""
@@ -34,10 +42,12 @@ class CommandParser:
             return "", []
         return tokens[0], tokens[1:]
 
+
 class ShellCore:
     """Core shell logic independent of GUI."""
 
-    def __init__(self) -> None:
+    def __init__(self, vfs: Optional[VirtualFileSystem] = None) -> None:
+        self.vfs = vfs
         self.running = True
 
     def execute(self, line: str) -> str:
@@ -61,29 +71,61 @@ class ShellCore:
         handlers = {
             "ls": self._cmd_ls,
             "cd": self._cmd_cd,
+            "cat": self._cmd_cat,
+            "pwd": self._cmd_pwd,
             "exit": self._cmd_exit,
         }
         return handlers.get(cmd)
 
     def _cmd_ls(self, args: List[str]) -> str:
-        """Stub ls: prints command name and arguments."""
-        if not args:
-            return "ls: (no arguments)"
-        joined = ", ".join(f"'{a}'" for a in args)
-        return f"ls: arguments: {joined}"
+        """List directory contents via VFS."""
+        if self.vfs is None:
+            return "ls: VFS not loaded"
+        path = args[0] if args else ""
+        try:
+            names = self.vfs.list_dir(path)
+        except VfsError as exc:
+            return f"Error: {exc}"
+        if not names:
+            return "(empty)"
+        return "\n".join(names)
 
     def _cmd_cd(self, args: List[str]) -> str:
-        """Stub cd: prints command name and arguments."""
+        """Change directory via VFS."""
+        if self.vfs is None:
+            return "cd: VFS not loaded"
         if not args:
             return "cd: (no arguments)"
         if len(args) > 1:
             return "cd: error: too many arguments"
-        return f"cd: target: '{args[0]}'"
+        try:
+            self.vfs.change_dir(args[0])
+        except VfsError as exc:
+            return f"Error: {exc}"
+        return f"cwd: {self.vfs.get_cwd()}"
+
+    def _cmd_cat(self, args: List[str]) -> str:
+        """Print file content via VFS."""
+        if self.vfs is None:
+            return "cat: VFS not loaded"
+        if not args:
+            return "cat: (no arguments)"
+        try:
+            return self.vfs.read_file(args[0])
+        except VfsError as exc:
+            return f"Error: {exc}"
+
+    def _cmd_pwd(self, args: List[str]) -> str:
+        """Print current working directory."""
+        if self.vfs is None:
+            return "pwd: VFS not loaded"
+        return self.vfs.get_cwd()
 
     def _cmd_exit(self, args: List[str]) -> str:
         """Exit command: stops the shell."""
         self.running = False
         return "Bye."
+
 
 class StartupRunner:
     """Executes a startup script, echoing input and output."""
@@ -115,12 +157,13 @@ class StartupRunner:
                     break
         return self.transcript
 
+
 class VfsGui:
     """Tkinter GUI for the VFS emulator."""
 
-    def __init__(self, debug_info: str = "",
+    def __init__(self, core: ShellCore, debug_info: str = "",
                  startup_transcript: Optional[List[str]] = None) -> None:
-        self.core = ShellCore()
+        self.core = core
         self.debug_info = debug_info
         self.startup_transcript = startup_transcript or []
         self.root = tk.Tk()
@@ -153,8 +196,8 @@ class VfsGui:
     def _show_welcome(self) -> None:
         """Display welcome banner, debug info, and startup transcript."""
         self._append(
-            "VFS Emulator (Stage 2 - Configuration)\n"
-            "Commands: ls, cd, exit\n"
+            "VFS Emulator (Stage 3 - Virtual File System)\n"
+            "Commands: ls, cd, cat, pwd, exit\n"
         )
         if self.debug_info:
             self._append("--- Debug: launch parameters ---")
@@ -188,6 +231,7 @@ class VfsGui:
         """Start the GUI main loop."""
         self.root.mainloop()
 
+
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
@@ -197,7 +241,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--vfs-path",
         default="",
-        help="Path to physical VFS directory (Stage 3)",
+        help="Path to physical VFS directory",
     )
     parser.add_argument(
         "--startup-script",
@@ -211,6 +255,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     return parser.parse_args(argv)
 
+
 def format_debug(args: argparse.Namespace) -> str:
     """Build debug string with all launch parameters."""
     return (
@@ -219,15 +264,33 @@ def format_debug(args: argparse.Namespace) -> str:
         f"debug = {args.debug}"
     )
 
+
+def load_vfs(path: str) -> VirtualFileSystem:
+    """Load VFS from path and return instance."""
+    return VirtualFileSystem.from_directory(path)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     """Application entry point."""
     args = parse_args(argv)
     debug_str = format_debug(args)
     print(debug_str)
 
+    vfs: Optional[VirtualFileSystem] = None
+    if args.vfs_path:
+        try:
+            vfs = load_vfs(args.vfs_path)
+        except VfsNotFoundError as exc:
+            print(f"Error: VFS load failed: {exc}", file=sys.stderr)
+            return 1
+        except VfsFormatError as exc:
+            print(f"Error: VFS format error: {exc}", file=sys.stderr)
+            return 1
+
+    core = ShellCore(vfs)
     startup_transcript: List[str] = []
+
     if args.startup_script:
-        core = ShellCore()
         runner = StartupRunner(core, args.startup_script)
         try:
             startup_transcript = runner.run()
@@ -239,11 +302,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             for line in startup_transcript:
                 print(line)
             return 0
-        VfsGui(debug_str, startup_transcript).run()
-        return 0
 
-    VfsGui(debug_str).run()
+    VfsGui(core, debug_str, startup_transcript).run()
     return 0
+
 
 if __name__ == "__main__":
     sys.exit(main())
