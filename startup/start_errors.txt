@@ -1,0 +1,4 @@
+ls "unclosed
+unknown_cmd arg1 arg2
+cd
+exit
